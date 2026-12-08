@@ -34,16 +34,22 @@
     };
   }
   function exampleProject() {
-    const p = newProject('Example — ground floor');
+    const p = newProject('Example — single-storey house');
     const room = (name, type, thetaI, heatLoss, spacing, pattern, covering, points) =>
       ({ id: uid(), name, type, thetaI, heatLoss, spacing, pattern, covering, coveringR: 0.1, circuits: '', manifoldId: '', excludeFromDesign: false, heatLossEstimated: false, points });
     p.rooms = [
-      room('Living room', 'living', 20, 2400, 150, 'spiral', 'tile', [[0, 0], [8000, 0], [8000, 4000], [4000, 4000], [4000, 6000], [0, 6000]]),
-      room('Bedroom', 'living', 18, 700, 200, 'meander', 'wood10', [[8000, 0], [12000, 0], [12000, 4000], [8000, 4000]]),
-      room('Bathroom', 'bathroom', 22, 450, 100, 'spiral', 'tile', [[4000, 4000], [7000, 4000], [7000, 6000], [4000, 6000]])
+      room('Hallway', 'passage', 20, 0, '', 'spiral', 'tile', [[4000, 0], [5200, 0], [5200, 8000], [4000, 8000]]),
+      room('Living room', 'living', 20, 1500, 150, 'spiral', 'tile', [[0, 0], [4000, 0], [4000, 5000], [0, 5000]]),
+      room('Kitchen', 'other', 20, 750, 150, 'spiral', 'tile', [[0, 5000], [4000, 5000], [4000, 8000], [0, 8000]]),
+      room('Bedroom 1', 'living', 18, 650, 200, 'spiral', 'wood10', [[5200, 0], [9000, 0], [9000, 4000], [5200, 4000]]),
+      room('Bedroom 2', 'living', 18, 500, 200, 'spiral', 'wood10', [[5200, 4000], [9000, 4000], [9000, 6500], [5200, 6500]]),
+      room('Bathroom', 'bathroom', 22, 280, 100, 'spiral', 'tile', [[5200, 6500], [9000, 6500], [9000, 8000], [5200, 8000]])
     ];
-    p.obstacles = [{ id: uid(), label: 'Bathtub', points: [[5500, 4000], [7000, 4000], [7000, 4800], [5500, 4800]] }];
-    p.manifolds = [{ id: uid(), name: 'M1', x: 5000, y: 6000 }];
+    p.obstacles = [
+      { id: uid(), label: 'Kitchen units', points: [[0, 5000], [600, 5000], [600, 8000], [0, 8000]] },
+      { id: uid(), label: 'Shower tray', points: [[8000, 6500], [9000, 6500], [9000, 7500], [8000, 7500]] }
+    ];
+    p.manifolds = [{ id: uid(), name: 'M1', x: 5200, y: 4500, outlet: 'auto' }];
     return p;
   }
 
@@ -115,9 +121,33 @@
     clearTimeout(computeTimer);
     computeTimer = setTimeout(runCompute, delay == null ? 120 : delay);
   }
+  let worker = null, reqId = 0, pending = false;
+  try {
+    if (window.Worker && location.protocol !== 'file:') {
+      worker = new Worker('worker.js');
+      worker.onmessage = (ev) => {
+        const { id, result, error } = ev.data;
+        if (id !== reqId) return; // a newer request is on its way
+        pending = false;
+        if (error) { state.result = null; state.computeError = error; }
+        else { state.result = result; state.computeError = null; }
+        $('#statusHint').classList.remove('busy');
+        render(); renderPanels();
+      };
+      worker.onerror = () => { worker = null; };
+    }
+  } catch (e) { worker = null; }
   function runCompute() {
+    if (worker) {
+      reqId++;
+      pending = true;
+      $('#saveStatus').dataset.computing = '1';
+      worker.postMessage({ id: reqId, project: JSON.parse(JSON.stringify(project())) });
+      return;
+    }
     try {
       state.result = E.compute(project());
+      delete state.result._routing; delete state.result._grid;
       state.computeError = null;
     } catch (err) {
       console.error(err);
@@ -273,7 +303,10 @@
     const res = state.result;
     if (res) {
       if (state.layers.cells) {
-        for (const r of res.rooms) for (const c of r.cells) out.push(`<polygon points="${ptsAttr(c)}" fill="none" stroke="#9aa3b1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
+        for (const r of res.rooms) for (const c of (r.cells || [])) out.push(`<polygon points="${ptsAttr(c)}" fill="none" stroke="#9aa3b1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
+      }
+      if (state.layers.corridors && res.corridors) {
+        for (const k of res.corridors) out.push(`<polygon points="${ptsAttr(k)}" fill="rgba(240,180,0,.16)" stroke="#e0a000" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
       }
       res.circuits.forEach((c, i) => {
         const col = circuitColor(c, i);
@@ -291,24 +324,33 @@
             }
           }
         }
-        if (state.layers.feeders && c.feedSupplyPts) {
-          out.push(`<polyline points="${ptsAttr(c.feedSupplyPts)}" fill="none" stroke="${flow ? SUPPLY : col}" stroke-width="${hl ? 2.4 : 1.1}" stroke-dasharray="7 4" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
-          out.push(`<polyline points="${ptsAttr(c.feedReturnPts)}" fill="none" stroke="${flow ? RETURN : col}" stroke-width="${hl ? 2.4 : 1.1}" stroke-dasharray="2 3" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
+        if (state.layers.feeders && c.feedSupplyPts && c.feedSupplyPts.length) {
+          out.push(`<polyline points="${ptsAttr(c.feedSupplyPts)}" fill="none" stroke="${flow ? SUPPLY : col}" stroke-width="${sw}" stroke-linejoin="round" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
+          out.push(`<polyline points="${ptsAttr(c.feedReturnPts)}" fill="none" stroke="${flow ? RETURN : col}" stroke-width="${sw}" stroke-linejoin="round" stroke-opacity="${flow ? 1 : 0.55}" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
         }
       });
     }
 
-    // manifolds
+    // manifolds (drawn across their outlet direction)
     for (const m of P.manifolds) {
       const sel = state.sel && state.sel.kind === 'manifold' && state.sel.id === m.id;
       const mr = res && res.manifolds.find(x => x.manifold.id === m.id);
-      const n = mr ? Math.max(mr.ports, 2) : 4;
-      const wmm = Math.max(300, n * 50 + 100);
+      const lines = mr ? Math.max(mr.lines || 0, 4) : 8;
+      const pitch = mr ? mr.pitch : 75;
+      const wmm = Math.max(300, lines * pitch + 100);
+      const d = mr && mr.rootInfo ? mr.rootInfo.dir : [0, 1];
+      const vertical = d[0] !== 0; // outlet left/right -> manifold bar along y
+      const w = vertical ? 140 : wmm, h = vertical ? wmm : 140;
       out.push(`<g class="manifold-shape" data-kind="manifold" data-id="${m.id}">
-        <rect x="${m.x - wmm / 2}" y="${m.y - 60}" width="${wmm}" height="120" rx="20" fill="${sel ? '#fde9e4' : '#fff'}" stroke="${sel ? '#d2492a' : '#263142'}" stroke-width="2" vector-effect="non-scaling-stroke" data-kind="manifold" data-id="${m.id}"/>
-        <line x1="${m.x - wmm / 2 + 30}" y1="${m.y - 30}" x2="${m.x + wmm / 2 - 30}" y2="${m.y - 30}" stroke="${SUPPLY}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>
-        <line x1="${m.x - wmm / 2 + 30}" y1="${m.y + 30}" x2="${m.x + wmm / 2 - 30}" y2="${m.y + 30}" stroke="${RETURN}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>
+        <rect x="${m.x - w / 2}" y="${m.y - h / 2}" width="${w}" height="${h}" rx="20" fill="${sel ? '#fde9e4' : '#fff'}" stroke="${sel ? '#d2492a' : '#263142'}" stroke-width="2" vector-effect="non-scaling-stroke" data-kind="manifold" data-id="${m.id}"/>
+        ${vertical
+          ? `<line x1="${m.x - 35}" y1="${m.y - h / 2 + 30}" x2="${m.x - 35}" y2="${m.y + h / 2 - 30}" stroke="${SUPPLY}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/><line x1="${m.x + 35}" y1="${m.y - h / 2 + 30}" x2="${m.x + 35}" y2="${m.y + h / 2 - 30}" stroke="${RETURN}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`
+          : `<line x1="${m.x - w / 2 + 30}" y1="${m.y - 35}" x2="${m.x + w / 2 - 30}" y2="${m.y - 35}" stroke="${SUPPLY}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/><line x1="${m.x - w / 2 + 30}" y1="${m.y + 35}" x2="${m.x + w / 2 - 30}" y2="${m.y + 35}" stroke="${RETURN}" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`}
       </g>`);
+    }
+    // single-layer conflicts
+    if (res && res.violations) for (const v of res.violations) {
+      out.push(`<circle cx="${v.pt[0]}" cy="${v.pt[1]}" r="${Math.max(60, 9 / state.view.s)}" fill="rgba(198,47,47,.15)" stroke="#c62f2f" stroke-width="2.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`);
     }
     out.push('</g>');
 
@@ -319,7 +361,7 @@
       const area = G.absArea(r.points) / 1e6;
       lbl.push(`<text class="lbl title" x="${lp[0]}" y="${lp[1] - 6}" text-anchor="middle">${esc(r.name)}</text>`);
       const rr = res && res.rooms.find(x => x.room.id === r.id);
-      const sub = rr ? `${fmt(area, 1)} m² · ${fmt(rr.thermal.ti, 0)} °C · ${rr.T / 10} cm · ${rr.circuits.length} circ.` : `${fmt(area, 1)} m²`;
+      const sub = r.type === 'passage' ? `${fmt(area, 1)} m² · feeder zone` : rr ? `${fmt(area, 1)} m² · ${fmt(rr.thermal.ti, 0)} °C · ${rr.T / 10} cm · ${rr.circuits.length} circ.` : `${fmt(area, 1)} m²`;
       lbl.push(`<text class="lbl small" x="${lp[0]}" y="${lp[1] + 9}" text-anchor="middle">${esc(sub)}</text>`);
     }
     for (const o of P.obstacles) {
@@ -329,13 +371,13 @@
     if (res && state.layers.pipes) {
       res.circuits.forEach((c, i) => {
         const sp = w2s(c.inPt);
-        lbl.push(`<text class="lbl circ" x="${sp[0] + 5}" y="${sp[1] - 5}" fill="${state.colorMode === 'flow' ? '#263142' : circuitColor(c, i)}">${esc(c.id)}</text>`);
+        lbl.push(`<text class="lbl circ" x="${sp[0] + 5}" y="${sp[1] - 5}" fill="${c.unconnected ? '#c62f2f' : state.colorMode === 'flow' ? '#263142' : circuitColor(c, i)}">${esc(c.id)}${c.unconnected ? ' ✕' : ''}</text>`);
       });
     }
     for (const m of P.manifolds) {
       const sp = w2s([m.x, m.y + 60]);
       const mr = res && res.manifolds.find(x => x.manifold.id === m.id);
-      lbl.push(`<text class="lbl title" x="${sp[0]}" y="${sp[1] + 14}" text-anchor="middle">${esc(m.name)}${mr ? ` · ${mr.ports} circ.` : ''}</text>`);
+      lbl.push(`<text class="lbl title" x="${sp[0]}" y="${sp[1] + 30}" text-anchor="middle">${esc(m.name)}${mr ? ` · ${mr.ports} circ.` : ''}</text>`);
     }
     // dimensions of the selected shape
     const selObj = selected();
@@ -871,6 +913,7 @@
         ${field('Name', txt('m:name', m.name))}
         ${field('X', num('m:x', m.x, 10), 'mm')}
         ${field('Y', num('m:y', m.y, 10), 'mm')}
+        ${field('Outlet direction', sel('m:outlet', m.outlet || 'auto', [['auto', 'Automatic (best layout)'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']]), '', mr && mr.rootInfo ? `Pipes leave the manifold ${({ '1,0': 'to the right', '0,1': 'downwards', '-1,0': 'to the left', '0,-1': 'upwards' })[mr.rootInfo.dir.join(',')]}. Place the manifold against a wall; nothing passes behind it.` : 'Place the manifold against a wall, inside or at the edge of a room.')}
         <div class="btn-row"><button class="btn danger" data-action="delete">Delete manifold</button></div>
         ${mr ? `<h3>Circuits (${mr.ports})</h3>
         <div class="kv"><span class="k">Total flow</span><span class="v">${fmt(mr.flowLh, 0)} l/h</span>
@@ -922,6 +965,13 @@
       ${field('Pipe ↔ unheated zone', num('s:obstacleClearance', s.obstacleClearance, 5, 50, 300), 'mm', 'NF DTU 65.14: ≥ 50 mm from covered surfaces (bathtub, kitchen units…).')}
       ${field('Manifold connection allowance', num('s:manifoldAllowance', s.manifoldAllowance, 0.1, 0, 5), 'm', 'Added to each loop for the vertical connections at the manifold.')}
       ${field('Max circuits per manifold', num('s:maxPortsPerManifold', s.maxPortsPerManifold, 1, 2, 20))}
+      ${field('Min. area of a loop', num('s:minLoopArea', s.minLoopArea, 0.1, 0.3, 10), 'm²', 'Left-over zones smaller than this get no loop of their own (shown as uncovered).')}
+      <h3>Feeders (single layer)</h3>
+      <p class="hint">All pipes lie in one plane in the screed: feeders never cross or overlap another pipe. They are routed as ordered bundles from the manifold, in corridors reserved before the loops are laid; a final check verifies every pipe.</p>
+      ${field('Feeder pitch', num('s:feederPitch', s.feederPitch, 5, 50, 200), 'mm', 'Spacing between parallel feeders (e.g. 50 mm on 50 mm stud panels). Insulate feeders in dense zones.')}
+      ${field('Routing grid', num('s:routeGrid', s.routeGrid, 10, 50, 200), 'mm')}
+      ${field('Max wall thickness crossed', num('s:wallCrossMax', s.wallCrossMax, 10, 0, 600), 'mm', 'Feeders may pass from one room to the next under a door threshold / through a sleeve.')}
+      ${field('Wall crossing penalty', num('s:wallCrossPenalty', s.wallCrossPenalty, 100, 0, 20000), 'mm', 'Equivalent length added per wall crossing: groups the crossings (doors).')}
       ${field('Adjust spiral pitch locally', chk('s:fitPitch', s.fitPitch !== false), '', 'Fits the rings to each zone (pitch −15 % / +12 % max) so no wide unheated strip is left in the centre. Lengths and pressure drops use the real geometry.')}
       <h3>Screed & insulation</h3>
       ${field('Screed above pipe s<sub>u</sub>', num('s:screedCover', s.screedCover, 1, 10, 150), 'mm')}
@@ -974,7 +1024,7 @@
       <div class="btn-row"><button class="btn" data-action="export-csv">Export circuits CSV</button><button class="btn" data-action="print">Print report</button></div>
       <h3>Circuits</h3>
       <div class="scroll-x"><table class="grid"><tr><th>Circuit</th><th>Room</th><th>Pitch</th><th>m²</th><th>Length</th><th>l/h</th><th>l/min</th><th>v m/s</th><th>Δp kPa</th><th>Bal.</th></tr>
-      ${res.circuits.map((c, i) => `<tr data-hl="${c.id}" data-select-room="${c.room.id}"${c.length > S().maxLoopLength || c.dp > S().maxPressureDropHard ? ' class="hl"' : ''}><td><span class="swatch" style="background:${circuitColor(c, i)}"></span>${esc(c.id)}</td><td class="l">${esc(c.label)}</td><td>${c.T / 10}</td><td>${fmt(c.areaM2, 1)}</td><td>${fmt(c.length, 1)}</td><td>${fmt(c.flowLh, 0)}</td><td>${fmt(c.flowLmin, 2)}</td><td>${fmt(c.v, 2)}</td><td>${fmt(c.dp, 1)}</td><td>${fmt(c.balance, 1)}</td></tr>`).join('')}
+      ${res.circuits.map((c, i) => `<tr data-hl="${c.id}" data-select-room="${c.room.id}"${c.length > S().maxLoopLength || c.dp > S().maxPressureDropHard ? ' class="hl"' : ''}><td><span class="swatch" style="background:${circuitColor(c, i)}"></span>${esc(c.id)}${c.unconnected ? ' ✕' : ''}</td><td class="l">${esc(c.label)}</td><td>${c.T / 10}</td><td>${fmt(c.areaM2, 1)}</td><td>${fmt(c.length, 1)}</td><td>${fmt(c.flowLh, 0)}</td><td>${fmt(c.flowLmin, 2)}</td><td>${fmt(c.v, 2)}</td><td>${fmt(c.dp, 1)}</td><td>${fmt(c.balance, 1)}</td></tr>`).join('')}
       </table></div>
       <h3>Rooms</h3>
       <div class="scroll-x"><table class="grid"><tr><th>Room</th><th>θi</th><th>Φ W</th><th>q req.</th><th>q</th><th>qG</th><th>θF,m</th><th>θR</th><th>σ</th><th>Deficit</th></tr>
@@ -1068,7 +1118,7 @@
         if (E.ROOM_TYPES[val]) r.thetaI = E.ROOM_TYPES[val].thetaI;
       } else r[key] = val;
     } else if (scope === 'o') { const o = selected(); if (o) o[key] = val; }
-    else if (scope === 'm') { const m = selected(); if (m) m[key] = key === 'name' ? val : Number(val); }
+    else if (scope === 'm') { const m = selected(); if (m) m[key] = (key === 'name' || key === 'outlet') ? val : Number(val); }
     else if (scope === 'b') { const bg = project().background; if (bg && val !== '') bg[key] = Number(val); }
     changed(); render();
     if (scope !== 's') renderSelection();
@@ -1223,9 +1273,9 @@
     if (res) res.circuits.forEach((c, i) => {
       const col = circuitColor(c, i);
       for (const sg of c.segments) o.push(`<polyline points="${ptsAttr(sg.pts)}" fill="none" stroke="${col}" stroke-width="${S().pipeD}" stroke-linejoin="round"/>`);
-      if (c.feedSupplyPts) {
-        o.push(`<polyline points="${ptsAttr(c.feedSupplyPts)}" fill="none" stroke="${col}" stroke-width="${S().pipeD}" stroke-dasharray="${fs} ${fs / 2}"/>`);
-        o.push(`<polyline points="${ptsAttr(c.feedReturnPts)}" fill="none" stroke="${col}" stroke-width="${S().pipeD}" stroke-dasharray="${fs / 3} ${fs / 3}"/>`);
+      if (c.feedSupplyPts && c.feedSupplyPts.length) {
+        o.push(`<polyline points="${ptsAttr(c.feedSupplyPts)}" fill="none" stroke="${col}" stroke-width="${S().pipeD}" stroke-linejoin="round"/>`);
+        o.push(`<polyline points="${ptsAttr(c.feedReturnPts)}" fill="none" stroke="${col}" stroke-width="${S().pipeD}" stroke-linejoin="round" stroke-opacity="0.55"/>`);
       }
       o.push(`<text x="${c.inPt[0] + fs / 2}" y="${c.inPt[1] - fs / 2}" font-size="${fs}" font-weight="bold" fill="${col}" stroke="#fff" stroke-width="${fs / 6}" paint-order="stroke">${esc(c.id)}</text>`);
     });
@@ -1243,6 +1293,7 @@
         o.push(`<text x="${m[0]}" y="${m[1]}" font-size="${fs * 0.7}" text-anchor="middle" fill="#2a6fd2">${fmt(L / 10, 0)}</text>`);
       });
     }
+    if (res && res.violations) for (const v of res.violations) o.push(`<circle cx="${v.pt[0]}" cy="${v.pt[1]}" r="${fs}" fill="none" stroke="#c62f2f" stroke-width="${fs / 5}"/>`);
     for (const m of P.manifolds) {
       o.push(`<rect x="${m.x - 250}" y="${m.y - 60}" width="500" height="120" fill="#fff" stroke="#222" stroke-width="${fs / 6}"/>`);
       o.push(`<text x="${m.x}" y="${m.y + 60 + fs * 1.2}" font-size="${fs}" font-weight="bold" text-anchor="middle">${esc(m.name)}</text>`);
@@ -1319,7 +1370,9 @@
         <li>Supply temperature, temperature drops and flows: EN 1264-3 design method, downward losses included.</li>
         <li>Pressure drop: Darcy–Weisbach (Swamee–Jain), water properties at mean temperature, + singular losses %.</li>
         <li>Geometry: pipe axis at max(clearance + D/2, spacing/2) from walls; rooms are split into convex cells; bifilar spirals or meanders per cell; circuits split to respect max loop length and design pressure drop.</li>
-        <li>Feeders are drawn schematically (orthogonal routes); manifold, valves and generator pressure drops are not included.</li>
+        <li>Single layer: every pipe lies in one plane in the screed. Feeders are routed on a shortest-path tree from the manifold (tree branches never cross) and drawn as ordered bundles (planar ordering); their corridors are reserved before the loops are laid, and a final geometric check reports any crossing, any pipe of another circuit closer than allowed, and any feeder too close to a wall (red marks).</li>
+        <li>Draw hallways and other areas without loops as rooms of type <b>Passage / feeder zone</b>: feeders run there preferably. Feeders cross from one room to another as few times as possible (doors / thresholds).</li>
+        <li>Manifold, valves and generator pressure drops are not included in the index circuit value.</li>
         <li>This tool helps prepare the design: the final design must be validated with the pipe system manufacturer's data and technical approval (Avis Technique / DTA) and the applicable NF DTU 65.14 part.</li>
       </ul>`);
   }

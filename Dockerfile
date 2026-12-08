@@ -6,7 +6,7 @@ ENV NODE_ENV=production \
     DATA_DIR=/data
 
 WORKDIR /app
-COPY server.js index.html app.js engine.js clipper.js styles.css README.md ./
+COPY server.js index.html app.js engine.js worker.js clipper.js styles.css README.md ./
 
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node

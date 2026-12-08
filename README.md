@@ -4,6 +4,8 @@
 
 Web app to draw rooms and generate the **pipe layout of a hydronic underfloor heating system** (pipes embedded in screed, "type A"), with live sizing and compliance checks against **NF DTU 65.14**, **NF EN 1264** and the French **arrêté du 23 juin 1978**.
 
+All pipes are laid **in a single layer**: no pipe ever crosses or overlaps another one, feeders included. A final geometric check of every pipe guarantees it, or reports the exact places where it is not possible.
+
 Runs in Docker, no external dependency, no Internet access needed.
 
 ## Screenshots
@@ -37,11 +39,12 @@ Without Docker: `node server.js` (Node 18+), then <http://localhost:8080>. Openi
 ## Workflow
 
 1. Optional — **Plan image**: load a scanned plan, then click two points of a known distance to set the scale.
-2. Draw each heated room with **Room** (point by point, orthogonal by default, type a length + Enter) or **Rect room**. Draw rooms along the inner face of the walls; rooms must not overlap.
-3. Mark every covered surface with **Unheated**: kitchen units, bathtub, shower tray, island, fixed wardrobes.
-4. Place one or more **Manifolds**.
-5. For each room enter the indoor temperature, the **heat loss Φ** from your EN 12831 calculation (a 50 W/m² placeholder is flagged until you replace it), the floor covering, the spacing and the pattern.
-6. Read **Results**, fix every item in **Checks**, then **Print** (PDF) or export (JSON, SVG plan at 1:50, CSV).
+2. Draw the hallway / landing where only feeders pass as a room of type **Passage / feeder zone** (no loop is laid there; feeders run there preferably).
+3. Draw each heated room with **Room** (point by point, orthogonal by default, type a length + Enter) or **Rect room**. Draw rooms along the inner face of the walls; rooms must not overlap.
+4. Mark every covered surface with **Unheated**: kitchen units, bathtub, shower tray, island, fixed wardrobes.
+5. Place one or more **Manifolds** against a wall (nothing can pass behind a manifold). The outlet direction is chosen automatically (best layout) or set by hand.
+6. For each room enter the indoor temperature, the **heat loss Φ** from your EN 12831 calculation (a 50 W/m² placeholder is flagged until you replace it), the floor covering, the spacing and the pattern.
+7. Read **Results**, fix every item in **Checks**, then **Print** (PDF) or export (JSON, SVG plan at 1:50, CSV).
 
 ### Keyboard
 
@@ -56,13 +59,25 @@ Without Docker: `node server.js` (Node 18+), then <http://localhost:8080>. Openi
 
 ## What is computed
 
+### Single-layer routing of the feeders (manifold → loops)
+In a screed, pipes are clipped on the insulation in one plane: two pipes can never cross or be stacked. The app therefore:
+1. builds the floor area pipes can use (rooms, wall thicknesses up to 300 mm bridged at thresholds, minus unheated zones) and a routing grid;
+2. routes the feeders of every circuit on a **shortest-path tree** rooted at the manifold outlet — tree branches never cross — preferring passage zones, wall sides and few wall crossings (doors);
+3. sizes and **reserves a corridor** for each bundle (2 pipes per circuit at the feeder pitch + margins) before the loops are laid, so loops never occupy the feeder paths; zones split by a corridor get their own loop;
+4. lays the loops, then routes the final feeders inside the corridors to the real loop connection points;
+5. draws each bundle with a **planar ordering** of its pipes (Euler-tour order of the end points): pipes keep their position along a straight run and change position only at a turn, so bundles never cross;
+6. **verifies** all pipes: any crossing, any pipe of another circuit closer than 0.75 × min(feeder pitch, loop pitch), any feeder closer than the wall clearance → error with red marks on the plan; a loop that cannot be connected without crossing is reported as such.
+
+When the manifold outlet is on *Automatic*, the four directions are tried and the best layout is kept. The routing is a heuristic: on difficult plans (manifold in a small room, narrow passages, many circuits) it may report conflicts instead of finding a solution — move the manifold, draw the hallway as a passage zone, widen the passage or force the number of circuits.
+
 ### Layout
 - Pipe axis placed at `max(clearance + D/2, spacing/2)` from walls and unheated zones (NF DTU 65.14: ≥ 5 cm between pipe and finished wall / covered surface).
 - The heated zone of each room is split into convex cells; each cell receives a **counter-flow bifilar spiral** (recommended, even surface temperature) or a **meander** with its return run along the entry side.
 - Optional local pitch fitting (−15 % / +12 % max) so that spirals fill each zone without a wide gap in the centre.
 - Circuits are split automatically until every loop respects the **max loop length** and the **design pressure drop**; cuts are balanced so loops have similar lengths (feeders included). The number of circuits can be forced per room.
-- Feeders to the manifold are drawn as schematic orthogonal routes; their length is counted in each loop, plus a connection allowance at the manifold.
-- Patterns are checked for self-crossing / pipes too close; a warning is raised when no clean pattern could be found.
+- Feeder lengths are measured on the real routed pipes and added to each loop, plus a connection allowance at the manifold.
+- Patterns are checked for self-crossing / pipes too close; the pattern whose connection faces the feeder corridor is preferred (a meander may replace a spiral when only a corner is reachable).
+- In pipe concentration zones (in front of the manifold, corridors) insulate the feeders so they do not emit more than the tightest pitch of the design (manufacturer recommendation).
 
 ### Heat output — EN 1264-2 (type A)
 `q = K_H · Δθ_H` with `K_H = B · a_B · a_T^mT · a_u^mu · a_D^mD`
@@ -101,14 +116,15 @@ Total pipe length, roll cutting plan (first-fit decreasing), peripheral strip, p
 
 ## Limits
 
-This tool prepares a design; it does not replace the design office. The final design must be validated with the pipe system manufacturer's data and its technical approval (Avis Technique / DTA), the applicable NF DTU 65.14 part, the heat-loss calculation (EN 12831) and the thermal regulation in force (RE2020). Manifold, valve and generator pressure drops are not included in the index circuit value. Heat brought by feeders crossing other rooms is not counted.
+This tool prepares a design; it does not replace the design office. The final design must be validated with the pipe system manufacturer's data and its technical approval (Avis Technique / DTA), the applicable NF DTU 65.14 part, the heat-loss calculation (EN 12831) and the thermal regulation in force (RE2020). Manifold, valve and generator pressure drops are not included in the index circuit value. Heat brought by feeders crossing other rooms is not counted. Doors are not drawn: wall crossings are grouped by a penalty, check that they fall at a door or threshold.
 
 ## Files
 
 | File | Role |
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | User interface (SVG editor, panels, storage) |
-| `engine.js` | Geometry, layout, EN 1264 sizing, hydraulics, checks (usable in Node: `require('./engine.js')`) |
+| `engine.js` | Geometry, single-layer routing, layout, EN 1264 sizing, hydraulics, checks (usable in Node: `require('./engine.js')`) |
+| `worker.js` | Runs the engine in a Web Worker so the editor stays responsive |
 | `clipper.js` | Polygon offsetting / boolean operations (Clipper 6.4.2, Boost license — see `LICENSE-clipper.txt`) |
 | `server.js` | Static server + project API (no dependency) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Container build and run |

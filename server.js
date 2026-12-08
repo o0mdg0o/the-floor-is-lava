@@ -22,6 +22,7 @@ const STATIC_FILES = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
   '/engine.js': ['engine.js', 'application/javascript; charset=utf-8'],
+  '/worker.js': ['worker.js', 'application/javascript; charset=utf-8'],
   '/clipper.js': ['clipper.js', 'application/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/README.md': ['README.md', 'text/markdown; charset=utf-8']
