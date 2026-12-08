@@ -1,0 +1,125 @@
+# The Floor Is Lava — FloorHeat Planner
+
+![Editor with the example project](docs/screenshots/editor.png)
+
+Web app to draw rooms and generate the **pipe layout of a hydronic underfloor heating system** (pipes embedded in screed, "type A"), with live sizing and compliance checks against **NF DTU 65.14**, **NF EN 1264** and the French **arrêté du 23 juin 1978**.
+
+Runs in Docker, no external dependency, no Internet access needed.
+
+## Screenshots
+
+| Room properties and EN 1264 sizing | Results, supply / return colouring |
+| --- | --- |
+| ![Room properties](docs/screenshots/room-properties.png) | ![Results](docs/screenshots/results-supply-return.png) |
+| **Compliance checks with references** | **Printable report (PDF)** |
+| ![Checks](docs/screenshots/checks.png) | ![Print report](docs/screenshots/print-report.png) |
+
+## Quick start
+
+```bash
+docker compose up -d --build
+```
+
+Open <http://localhost:8080>.
+
+Without Compose:
+
+```bash
+docker build -t floorheat-planner .
+docker run -d --name floorheat-planner -p 8080:8080 -v floorheat-data:/data --restart unless-stopped floorheat-planner
+```
+
+Projects are saved automatically on the server in the `floorheat-data` volume (`/data/*.json`).
+Backup: `docker run --rm -v floorheat-data:/data -v "$PWD":/backup alpine tar czf /backup/floorheat-data.tgz -C /data .`
+
+Without Docker: `node server.js` (Node 18+), then <http://localhost:8080>. Opening `index.html` directly also works; projects are then stored in the browser.
+
+## Workflow
+
+1. Optional — **Plan image**: load a scanned plan, then click two points of a known distance to set the scale.
+2. Draw each heated room with **Room** (point by point, orthogonal by default, type a length + Enter) or **Rect room**. Draw rooms along the inner face of the walls; rooms must not overlap.
+3. Mark every covered surface with **Unheated**: kitchen units, bathtub, shower tray, island, fixed wardrobes.
+4. Place one or more **Manifolds**.
+5. For each room enter the indoor temperature, the **heat loss Φ** from your EN 12831 calculation (a 50 W/m² placeholder is flagged until you replace it), the floor covering, the spacing and the pattern.
+6. Read **Results**, fix every item in **Checks**, then **Print** (PDF) or export (JSON, SVG plan at 1:50, CSV).
+
+### Keyboard
+
+| Key | Action |
+| --- | --- |
+| V / H / R / Shift+R / O / M / D / C | Select / Pan / Room / Rect room / Unheated zone / Manifold / Measure / Scale |
+| F | Zoom to fit |
+| While drawing | digits + Enter = segment length (cm, or `2.5m`); Shift = free angle; Alt = no grid snap; Backspace = remove last point; Enter = close; Esc = cancel |
+| Select mode | drag vertices (●) or edges (◆); double-click an edge to add a vertex; Del = delete vertex / shape |
+| Ctrl+Z / Ctrl+Y / Ctrl+S | Undo / Redo / Save |
+| Space+drag, middle mouse, wheel | Pan, pan, zoom |
+
+## What is computed
+
+### Layout
+- Pipe axis placed at `max(clearance + D/2, spacing/2)` from walls and unheated zones (NF DTU 65.14: ≥ 5 cm between pipe and finished wall / covered surface).
+- The heated zone of each room is split into convex cells; each cell receives a **counter-flow bifilar spiral** (recommended, even surface temperature) or a **meander** with its return run along the entry side.
+- Optional local pitch fitting (−15 % / +12 % max) so that spirals fill each zone without a wide gap in the centre.
+- Circuits are split automatically until every loop respects the **max loop length** and the **design pressure drop**; cuts are balanced so loops have similar lengths (feeders included). The number of circuits can be forced per room.
+- Feeders to the manifold are drawn as schematic orthogonal routes; their length is counted in each loop, plus a connection allowance at the manifold.
+- Patterns are checked for self-crossing / pipes too close; a warning is raised when no clean pattern could be found.
+
+### Heat output — EN 1264-2 (type A)
+`q = K_H · Δθ_H` with `K_H = B · a_B · a_T^mT · a_u^mu · a_D^mD`
+(B₀ = 6.7 W/m²K for λR = 0.35 W/mK and 2 mm wall, with the EN correction for other pipes; tables A.1–A.3; s_u > 65 mm and T > 0.375 m handled per the standard),
+`Δθ_H` = logarithmic mean excess temperature.
+
+Limit curve: `q_G = 8.92 · (θF,max − θi)^1.1` — mean surface temperature `θF,m = θi + (q / 8.92)^(1/1.1)`.
+
+| Profile | Occupied zone | Bathroom | Edge zone |
+| --- | --- | --- | --- |
+| France (default) | 28 °C | 28 °C | 28 °C — arrêté 23/06/1978 art. 35: ≤ 28 °C at any point |
+| EN 1264 | 29 °C | 33 °C | 35 °C |
+
+When a room needs more than `q_G`, the floor is capped and the **deficit** (supplementary heating, e.g. towel radiator) is reported.
+
+### Design — EN 1264-3
+- Supply temperature computed from the room with the highest required Δθ_H with σ = design drop (≤ 5 K recommended), rounded up to 0.5 °C, capped by the max supply temperature — or fixed manually (e.g. heat pump at 35 °C).
+- Return temperature and drop σ of each room solved from its required Δθ_H.
+- Design flow including downward losses: `m = A_F·q / (σ·c_w) · (1 + R_o/R_u + (θi − θu)/(q·R_u))`.
+- Insulation check, EN 1264-4 table 1: R ≥ 0.75 (heated room below), 1.25 (unheated room / ground / outdoor ≥ 0 °C), 1.50 (0 to −5 °C), 2.00 (−5 to −15 °C) m²K/W.
+
+### Hydraulics
+Darcy–Weisbach with Swamee–Jain friction factor (laminar below Re 2300), water density and viscosity at the circuit mean temperature, plus a singular-loss percentage. Per circuit: flow (l/h and l/min for the flowmeters), velocity, pressure drop, and **balancing** value (extra Δp to set on each valve to match the index circuit). Hard limit 350 mbar (35 kPa) per circuit — EN 1264-3.
+
+### Other checks
+- Floor covering R ≤ 0.15 m²K/W (≤ 0.13 for laminate systems) — NF DTU 65.14.
+- Spacing within 5–37.5 cm (EN 1264-2 range), warning above 20 cm.
+- Minimum screed cover above the pipe (value of your system, 20–40 mm per NF DTU 65.14).
+- Loop longer than the pipe roll (a loop is one single length, no fitting in the screed).
+- Movement joints: field > 40 m² or > 8 m (EN 1264-4, cement screed; aspect ratio > 2 flagged as a note) — to be confirmed with NF DTU 65.14 P1-1-1 and the screed manufacturer.
+- Meander bends below the minimum bending radius (5 × D by default) → omega bends.
+- Manifold port count, water velocity, room overlaps, self-intersecting outlines.
+
+### Bill of materials
+Total pipe length, roll cutting plan (first-fit decreasing), peripheral strip, ports per manifold, actuators, rooms needing joints.
+
+## Limits
+
+This tool prepares a design; it does not replace the design office. The final design must be validated with the pipe system manufacturer's data and its technical approval (Avis Technique / DTA), the applicable NF DTU 65.14 part, the heat-loss calculation (EN 12831) and the thermal regulation in force (RE2020). Manifold, valve and generator pressure drops are not included in the index circuit value. Heat brought by feeders crossing other rooms is not counted.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `index.html`, `styles.css`, `app.js` | User interface (SVG editor, panels, storage) |
+| `engine.js` | Geometry, layout, EN 1264 sizing, hydraulics, checks (usable in Node: `require('./engine.js')`) |
+| `clipper.js` | Polygon offsetting / boolean operations (Clipper 6.4.2, Boost license — see `LICENSE-clipper.txt`) |
+| `server.js` | Static server + project API (no dependency) |
+| `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Container build and run |
+| `docs/screenshots/` | README screenshots |
+
+### API
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/health` | `{ ok: true }` |
+| GET | `/api/projects` | list `[{id, name, updated}]` |
+| GET / PUT / DELETE | `/api/projects/:id` | read / save (JSON, max 25 MB) / delete a project |
+
+Environment: `PORT` (default 8080), `DATA_DIR` (default `/data` in the container).

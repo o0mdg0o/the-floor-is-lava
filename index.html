@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloorHeat Planner — underfloor heating pipe layout</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">≋</span> FloorHeat Planner</div>
+  <input id="projectName" class="project-name" type="text" value="New project" aria-label="Project name">
+  <div class="top-actions">
+    <button data-action="new" title="New project">New</button>
+    <button data-action="open" title="Open a project">Open</button>
+    <button data-action="save" title="Save (Ctrl+S)">Save</button>
+    <span class="sep"></span>
+    <button data-action="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-action="redo" title="Redo (Ctrl+Y)">↷</button>
+    <span class="sep"></span>
+    <button data-action="background" title="Load a plan image as background">Plan image</button>
+    <button data-action="fit" title="Zoom to fit (F)">Fit</button>
+    <div class="dropdown">
+      <button data-action="export-menu">Export ▾</button>
+      <div class="dropdown-menu" id="exportMenu">
+        <button data-action="export-json">Project file (.json)</button>
+        <button data-action="export-svg">Plan (.svg)</button>
+        <button data-action="export-csv">Circuits (.csv)</button>
+        <button data-action="import-json">Import project file…</button>
+      </div>
+    </div>
+    <button data-action="print" title="Print / save as PDF">Print</button>
+    <button data-action="help" title="Help">?</button>
+  </div>
+  <span id="saveStatus" class="save-status"></span>
+</header>
+
+<main class="layout">
+  <nav class="toolbar" id="toolbar">
+    <button class="tool active" data-tool="select" title="Select / move / edit vertices (V)"><span>⬚</span>Select</button>
+    <button class="tool" data-tool="pan" title="Pan (H) — or middle mouse / Space+drag"><span>✋</span>Pan</button>
+    <button class="tool" data-tool="room" title="Draw a room outline, point by point (R)"><span>⬠</span>Room</button>
+    <button class="tool" data-tool="rect" title="Draw a rectangular room (Shift+R)"><span>▭</span>Rect room</button>
+    <button class="tool" data-tool="obstacle" title="Unheated zone: cabinets, bath, island, shower tray… (O)"><span>▨</span>Unheated</button>
+    <button class="tool" data-tool="manifold" title="Place a manifold (M)"><span>⊟</span>Manifold</button>
+    <button class="tool" data-tool="measure" title="Measure a distance (D)"><span>↔</span>Measure</button>
+    <button class="tool" data-tool="calibrate" title="Calibrate the plan image scale (C)"><span>⇹</span>Scale</button>
+    <div class="layers">
+      <label><input type="checkbox" data-layer="pipes" checked> Pipes</label>
+      <label><input type="checkbox" data-layer="feeders" checked> Feeders</label>
+      <label><input type="checkbox" data-layer="dims" checked> Dimensions</label>
+      <label><input type="checkbox" data-layer="cells"> Cells</label>
+      <label><input type="checkbox" data-layer="bg" checked> Plan image</label>
+      <label class="col">Colors
+        <select id="colorMode">
+          <option value="circuit">By circuit</option>
+          <option value="flow">Supply / return</option>
+        </select>
+      </label>
+    </div>
+  </nav>
+
+  <section class="canvas-wrap" id="canvasWrap">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="lengthInput" class="length-input hidden"></div>
+    <div class="statusbar">
+      <span id="statusCoords">x 0.00 m · y 0.00 m</span>
+      <span id="statusHint">Select a tool to start.</span>
+      <span id="statusZoom"></span>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="selection">Selection</button>
+      <button class="tab" data-tab="project">Project</button>
+      <button class="tab" data-tab="results">Results</button>
+      <button class="tab" data-tab="checks">Checks <span id="checksBadge" class="badge"></span></button>
+      <button class="tab" data-tab="materials">Materials</button>
+    </div>
+    <div class="tab-body" id="tab-selection"></div>
+    <div class="tab-body hidden" id="tab-project"></div>
+    <div class="tab-body hidden" id="tab-results"></div>
+    <div class="tab-body hidden" id="tab-checks"></div>
+    <div class="tab-body hidden" id="tab-materials"></div>
+  </aside>
+</main>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="close" data-action="close-modal">✕</button></div>
+    <div id="modalBody" class="modal-body"></div>
+  </div>
+</div>
+
+<div id="printArea" class="print-area"></div>
+
+<input type="file" id="fileJson" accept=".json,application/json" class="hidden">
+<input type="file" id="fileImage" accept="image/*" class="hidden">
+
+<script src="clipper.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

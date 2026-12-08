@@ -1,0 +1,13 @@
+services:
+  floorheat:
+    build: .
+    image: floorheat-planner:latest
+    container_name: floorheat-planner
+    ports:
+      - "8080:8080"
+    volumes:
+      - floorheat-data:/data
+    restart: unless-stopped
+
+volumes:
+  floorheat-data:
