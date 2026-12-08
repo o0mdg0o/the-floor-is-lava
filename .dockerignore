@@ -1,3 +1,8 @@
 data
 *.zip
 docs
+test
+.github
+CHANGELOG.md
+CONTRIBUTING.md
+package.json

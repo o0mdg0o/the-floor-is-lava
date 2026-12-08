@@ -1,0 +1,15 @@
+{
+  "name": "the-floor-is-lava",
+  "version": "1.1.0",
+  "description": "Underfloor heating pipe layout (single layer, no crossing) with EN 1264 sizing and NF DTU 65.14 checks",
+  "private": true,
+  "license": "MIT",
+  "main": "engine.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/engine.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

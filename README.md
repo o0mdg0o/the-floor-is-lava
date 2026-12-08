@@ -1,5 +1,12 @@
 # The Floor Is Lava — FloorHeat Planner
 
+[![CI](https://github.com/o0mdg0o/the-floor-is-lava/actions/workflows/ci.yml/badge.svg)](https://github.com/o0mdg0o/the-floor-is-lava/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Docker](https://img.shields.io/badge/run-docker%20compose-2496ED)
+![Standards](https://img.shields.io/badge/standards-EN%201264%20%C2%B7%20NF%20DTU%2065.14-d2492a)
+
+> Draw your floor plan, get the underfloor heating pipe layout: loops, feeders, manifold ports, flows and balancing — every pipe in one plane, checked against the standards.
+
 ![Editor with the example project](docs/screenshots/editor.png)
 
 Web app to draw rooms and generate the **pipe layout of a hydronic underfloor heating system** (pipes embedded in screed, "type A"), with live sizing and compliance checks against **NF DTU 65.14**, **NF EN 1264** and the French **arrêté du 23 juin 1978**.
@@ -118,6 +125,19 @@ Total pipe length, roll cutting plan (first-fit decreasing), peripheral strip, p
 
 This tool prepares a design; it does not replace the design office. The final design must be validated with the pipe system manufacturer's data and its technical approval (Avis Technique / DTA), the applicable NF DTU 65.14 part, the heat-loss calculation (EN 12831) and the thermal regulation in force (RE2020). Manifold, valve and generator pressure drops are not included in the index circuit value. Heat brought by feeders crossing other rooms is not counted. Doors are not drawn: wall crossings are grouped by a penalty, check that they fall at a door or threshold.
 
+## Development
+
+```bash
+npm test                 # engine tests: EN 1264 values, hydraulics, single-layer layout of the example house
+node server.js           # dev server on http://localhost:8080
+```
+
+CI runs the tests and a Docker build + smoke test on every push. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). `clipper.js` is distributed under the Boost Software License 1.0 ([LICENSE-clipper.txt](LICENSE-clipper.txt)).
+
 ## Files
 
 | File | Role |
@@ -129,6 +149,8 @@ This tool prepares a design; it does not replace the design office. The final de
 | `server.js` | Static server + project API (no dependency) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Container build and run |
 | `docs/screenshots/` | README screenshots |
+| `test/engine.test.js`, `package.json` | Engine tests (`npm test`) |
+| `.github/` | CI workflow, issue templates |
 
 ### API
 
